@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Sitemap: https://shihab2070.github.io/dawarus-shams-academy/sitemap.xml
