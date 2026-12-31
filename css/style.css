@@ -20,8 +20,18 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-family: 'Hind Siliguri', sans-serif;
+    font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+    font-synthesis: none;
 }
+
+/* Dedicated Bengali font prevents Bengali digit fallback and improves numeral clarity. */
+:lang(bn), [data-bn], .marquee-text, .stat-card h3, .sidebar-menu a, .hero-content h2, .hero-content p {
+    font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+    font-kerning: normal;
+    font-variant-numeric: normal;
+    line-height: 1.65;
+}
+.bn-number, .bn-digits { font-family: 'Noto Sans Bengali', sans-serif !important; font-feature-settings: normal; font-variant-numeric: normal; letter-spacing: 0; line-height: 1.5; }
 
 body {
     background-color: var(--bg-color);
