@@ -11,7 +11,7 @@ db.auth.onAuthStateChange((_e,s)=>setTimeout(()=>session(s),0));
 $("refreshDashboard").onclick=async()=>{msg("adminMsg","Refreshing dashboard data…");await Promise.all([notices(),teachers(),results(),loadSiteSettings(),loadNavigation(),loadSectionSettings()]);msg("adminMsg","Dashboard data refreshed.");};
 [["noticeSearch","noticeList"],["teacherSearch","teacherList"],["resultSearch","resultList"]].forEach(([input,list])=>$(input).addEventListener("input",()=>{let q=$(input).value.trim().toLocaleLowerCase();$(list).querySelectorAll(".item").forEach(row=>row.classList.toggle("hidden",!row.textContent.toLocaleLowerCase().includes(q)));}));
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab,b));
-function showTab(id,button){document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===button||x.dataset.tab===id));["overview","notices","teachers","results","siteSettings","navigation","sectionControl","pageBuilder","mediaLibrary"].forEach(section=>$(section).classList.toggle("hidden",section!==id));}
+function showTab(id,button){document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===button||x.dataset.tab===id));["overview","notices","teachers","results","siteSettings","navigation","sectionControl","pageBuilder","mediaLibrary","backup"].forEach(section=>$(section).classList.toggle("hidden",section!==id));}
 document.querySelectorAll("[data-go-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.goTab));
 $("resetPassword").onclick=async()=>{const email=$("email").value.trim();if(!email){msg("loginMsg","Enter your admin email first.",true);$("email").focus();return;}msg("loginMsg","Sending password reset email…");const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});msg("loginMsg",error?error.message:"If the account exists, a password reset email has been sent.",!!error);};
 let noticeExport=[],teacherExport=[],resultExport=[];
@@ -71,6 +71,41 @@ $("loadCmsPage").onclick=loadCmsPage;$("cmsPageSlug").onchange=loadCmsPage;
 $("pageBuilderForm").onsubmit=async e=>{e.preventDefault();let sections;try{sections=JSON.parse($("cmsPageSections").value||"[]");if(!Array.isArray(sections))throw Error("Sections must be a JSON array.");if(sections.length>50)throw Error("Maximum 50 content blocks per page.");for(const s of sections){if(typeof s!=="object"||s===null)throw Error("Each block must be an object.");["heading_bn","heading_en","body_bn","body_en","image_url","link_url"].forEach(k=>{if(s[k]!=null&&typeof s[k]!=="string")throw Error(k+" must be text.");});if(s.image_url&&!/^https:\/\//i.test(s.image_url))throw Error("Image URL must start with https://");if(s.link_url&&!/^https:\/\//i.test(s.link_url))throw Error("Link URL must start with https://");}}catch(x){msg("cmsPageMsg","Invalid content JSON: "+x.message,true);return;}const row={slug:$("cmsPageSlug").value,title_bn:$("cmsPageTitleBn").value.trim(),title_en:$("cmsPageTitleEn").value.trim(),intro_bn:$("cmsPageIntroBn").value.trim(),intro_en:$("cmsPageIntroEn").value.trim(),sections,published:$("cmsPageVisible").value==="true",updated_at:new Date().toISOString(),updated_by:(await db.auth.getUser()).data.user?.id};msg("cmsPageMsg","Saving page…");const {error}=await db.from("cms_pages").upsert(row,{onConflict:"slug"});if(error){msg("cmsPageMsg","Save failed: "+error.message,true);return;}msg("cmsPageMsg","Page content saved. Public page will show it after refresh.");};
 $("cmsUploadMedia").onclick=async()=>{const file=$("cmsMediaFile").files?.[0];if(!file){msg("cmsMediaMsg","Select an image first.",true);return;}if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)||file.size>5*1024*1024){msg("cmsMediaMsg","Only JPG, PNG, WebP or GIF up to 5 MB allowed.",true);return;}msg("cmsMediaMsg","Uploading…");const safeName=file.name.toLowerCase().replace(/[^a-z0-9._-]/g,"-"),path=Date.now()+"-"+safeName;const {error}=await db.storage.from("academy-media").upload(path,file,{contentType:file.type,upsert:false});if(error){msg("cmsMediaMsg","Upload failed: "+error.message,true);return;}const {data}=db.storage.from("academy-media").getPublicUrl(path);$("cmsMediaUrl").value=data.publicUrl;msg("cmsMediaMsg","Upload complete. Copy the public URL into a page image or logo field.");};
 $("copyCmsMediaUrl").onclick=()=>{const v=$("cmsMediaUrl").value;if(!v){msg("cmsMediaMsg","Upload an image first.",true);return;}navigator.clipboard?.writeText(v).then(()=>msg("cmsMediaMsg","URL copied."),()=>msg("cmsMediaMsg","Select and copy the URL manually."));};
+
+
+async function makeFullBackup(){
+ msg("backupMsg","Collecting academy data…");
+ const specs=[["notices","*"],["teachers","*"],["student_results","*"],["site_settings","*"],["cms_pages","*"]];
+ const results=await Promise.all(specs.map(([table,columns])=>db.from(table).select(columns)));
+ const failed=results.find(x=>x.error);
+ if(failed){msg("backupMsg","Backup failed: "+failed.error.message,true);return;}
+ const payload={format:"dsa-academy-backup",version:1,created_at:new Date().toISOString(),project:"Dawarus Shams Academy",data:{}};
+ specs.forEach(([table],i)=>payload.data[table]=results[i].data||[]);
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="dsa-academy-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ msg("backupMsg","Full backup downloaded. Store it securely; it includes private student results.");
+}
+$("downloadFullBackup").onclick=makeFullBackup;
+$("restoreFullBackup").onclick=async()=>{
+ const file=$("restoreBackupFile").files?.[0];
+ if(!file){msg("backupMsg","Select a JSON backup file first.",true);return;}
+ if(file.size>20*1024*1024){msg("backupMsg","Backup file is too large (maximum 20 MB).",true);return;}
+ let payload;try{payload=JSON.parse(await file.text());}catch{msg("backupMsg","Invalid JSON backup file.",true);return;}
+ const required=["notices","teachers","student_results","site_settings","cms_pages"];
+ if(payload?.format!=="dsa-academy-backup"||payload?.version!==1||!payload.data||required.some(k=>!Array.isArray(payload.data[k]))){msg("backupMsg","Backup format is invalid or incomplete. No data was changed.",true);return;}
+ if(payload.data.site_settings.some(x=>Number(x.id)!==1)||payload.data.cms_pages.some(x=>typeof x.slug!=="string")||["notices","teachers","student_results"].some(k=>payload.data[k].some(x=>!x.id))){msg("backupMsg","Backup contains invalid record identifiers. No data was changed.",true);return;}
+ if(!confirm("Restore "+required.map(k=>payload.data[k].length+" "+k).join(", ")+ "? Existing matching records will be updated; missing records inserted. Nothing will be deleted."))return;
+ msg("backupMsg","Restoring records…");
+ const jobs=[["notices","id"],["teachers","id"],["student_results","id"],["site_settings","id"],["cms_pages","slug"]];
+ for(const [table,key] of jobs){
+  const rows=payload.data[table];if(!rows.length)continue;
+  const {error}=await db.from(table).upsert(rows,{onConflict:key});
+  if(error){msg("backupMsg","Restore stopped at "+table+": "+error.message+". Earlier tables may already have been restored.",true);return;}
+ }
+ msg("backupMsg","Restore completed. Refresh the public website and verify content.");
+};
 
 db.auth.getSession().then(({data,error})=>{if(error)msg("loginMsg",error.message,true);session(data.session);});
 })();
