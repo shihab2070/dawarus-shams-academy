@@ -37,7 +37,7 @@ function getNavigationElements() {
         ),
 
         navMenu: document.querySelector(
-            ".nav-menu, #navMenu, .main-nav"
+            ".nav-menu, #navMenu, .main-nav, .sidebar-menu"
         )
     };
 
@@ -235,7 +235,7 @@ function initializeActiveNavigation() {
         currentPath.split("/").pop() || "index";
 
     const navLinks = document.querySelectorAll(
-        ".nav-menu a[href], #navMenu a[href], .main-nav a[href]"
+        ".nav-menu a[href], #navMenu a[href], .main-nav a[href], .sidebar-menu a[href]"
     );
 
     navLinks.forEach(function (link) {
